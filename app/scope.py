@@ -71,6 +71,7 @@ class Scope:
         self._sock: socket.socket | None = None
         self._lock = threading.Lock()
         self._sparsing: str | None = None
+        self._averages = 16  # last AVERAGE count seen in ACQW? (see state())
         self.online: bool | None = None  # None = not tried yet
         self.last_error: str | None = None
         self._backoff = 0.0
@@ -337,7 +338,7 @@ class Scope:
         per_ch = ("TRA?", "VDIV?", "OFST?", "CPL?", "ATTN?", "BWL?", "UNIT?", "INVS?")
         ch_cmds = [f"{ch}:{c}" for ch in CHANNELS for c in per_ch]
         g_cmds = ["TDIV?", "TRDL?", "SARA?", "MSIZ?", "ACQW?", "TRMD?", "SAST?", "TRSE?",
-                  "AVGA?", "SXSA?"]
+                  "SXSA?"]
         r = self.query_many(ch_cmds + g_cmds)
         chans = {}
         k = len(per_ch)
@@ -348,11 +349,17 @@ class Scope:
                 "cpl": cpl, "attn": _num(attn), "bwl": bwl == "ON", "unit": unit,
                 "invert": invs == "ON",
             }
-        tdiv, trdl, sara, msiz, acqw, trmd, sast, trse, avga, sxsa = r[len(ch_cmds):]
+        tdiv, trdl, sara, msiz, acqw, trmd, sast, trse, sxsa = r[len(ch_cmds):]
+        # Never poll AVGA?: on fw 1.3.27 the query itself switches acquisition
+        # to AVERAGE. In average mode ACQW? carries the count ("AVERAGE,16");
+        # otherwise show the last one seen.
+        acqw_parts = acqw.split(",")
+        if len(acqw_parts) > 1 and _num(acqw_parts[1]):
+            self._averages = int(_num(acqw_parts[1]))
         n_on = sum(c["on"] for c in chans.values())
         acq = {
             "mode": acqw.split(",")[0],          # SAMPLING / PEAK_DETECT / AVERAGE / HIGH_RES
-            "averages": int(_num(avga) or 0),
+            "averages": self._averages,
             "msiz": msiz,
             # Depth doubles when a single channel gets the whole ADC.
             "msiz_options": MSIZ_ONE_CH if n_on == 1 else MSIZ_TWO_CH,
@@ -498,9 +505,7 @@ class Scope:
         elif action == "acq_mode":
             if v not in ACQ_MODES:
                 raise ValueError(f"mode must be one of {ACQ_MODES}")
-            # fw 1.3.27: bare "ACQW SAMPLING" (as documented) lands in AVERAGE
-            # with the last count; only "SAMPLING,1" really selects normal mode.
-            cmds = ["ACQW SAMPLING,1" if v == "SAMPLING" else f"ACQW {v}"]
+            cmds = [f"ACQW {v}"]
         elif action == "averages":
             if int(v) not in AVG_COUNTS:
                 raise ValueError(f"averages must be one of {AVG_COUNTS}")
