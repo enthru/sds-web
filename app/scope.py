@@ -174,6 +174,19 @@ class Scope:
         self._backoff = min(max(self._backoff * 2, self.BACKOFF_MIN), self.BACKOFF_MAX)
         self._retry_at = time.monotonic() + self._backoff
 
+    def _alive(self) -> bool:
+        """Fresh connection + *IDN?. Caller holds the lock."""
+        try:
+            self._connect()
+            self._send_raw("*IDN?")
+            ok = self._recv_line().startswith(b"Siglent")
+            if ok:
+                self._last_use = time.monotonic()
+            return ok
+        except (OSError, ConnectionError):
+            self._close()
+            return False
+
     def _with_retry(self, fn):
         with self._lock:
             if self._sock is None and time.monotonic() < self._retry_at:
@@ -188,6 +201,16 @@ class Scope:
                     self._last_use = time.monotonic()
                     self._mark_online()
                     return result
+                except socket.timeout as e:
+                    # A command the scope doesn't answer (or answers in binary
+                    # without a newline) must not take the whole scope offline,
+                    # and must not be re-sent. Resync on a fresh socket and
+                    # check the scope is still there.
+                    self._close()
+                    if self._alive():
+                        raise ScopeError(f"no reply from scope: {e or 'timeout'}") from None
+                    last = e
+                    break
                 except (OSError, ConnectionError) as e:
                     last = e
                     self._close()
@@ -217,6 +240,44 @@ class Scope:
                 out.append(self._recv_line().decode("ascii", "replace").strip())
             return out
         return self._with_retry(run)
+
+    def write_many(self, cmds: list[str], gap: float = 0.4) -> None:
+        """Set-commands with a generous pause after each. This firmware drops
+        or delays settings that arrive too fast (mask test, FFT screen mode
+        were ignored at 0.15 s spacing, applied at 0.6 s)."""
+        def run():
+            for c in cmds:
+                self._send_raw(c)
+                time.sleep(gap)
+        self._with_retry(run)
+
+    def query_safe(self, cmd: str):
+        """Like query(), but a query the scope doesn't answer gives None
+        instead of an error. Offline still raises."""
+        try:
+            return self.query(cmd)
+        except ScopeOffline:
+            raise
+        except ScopeError:
+            return None
+
+    def query_block(self, cmd: str, timeout: float = 10.0) -> bytes:
+        """Query returning a definite-length block (#9<len><data>)."""
+        def run():
+            self._send_raw(cmd)
+            self._sock.settimeout(timeout)
+            try:
+                return self._read_block()
+            finally:
+                self._sock.settimeout(self.timeout)
+        return self._with_retry(run)
+
+    def write_block(self, header: str, data: bytes, gap: float = 1.0) -> None:
+        """Send '<header> #9<len><data>' (e.g. PNSU with a saved setup)."""
+        def run():
+            self._sock.sendall(f"{header} #9{len(data):09d}".encode("ascii") + data + b"\n")
+            time.sleep(gap)
+        self._with_retry(run)
 
     def raw(self, cmd: str, timeout: float = 2.0) -> str:
         """Console: send arbitrary SCPI, return whatever comes back (text)."""

@@ -14,6 +14,7 @@ from fastapi.responses import FileResponse, JSONResponse, Response, StreamingRes
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel
 
+from .feature_api import make_router
 from .scope import CHANNELS, TDIV_STEPS, VDIV_STEPS, Scope, ScopeError, ScopeOffline, TTLCache
 
 SCOPE_HOST = os.environ.get("SCOPE_HOST", "192.168.100.26")
@@ -27,7 +28,8 @@ LOG_POLLING = os.environ.get("LOG_POLLING", "0") in ("1", "true", "yes")
 logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s: %(message)s")
 
 _POLL_PREFIXES = ("/healthz", "/readyz", "/api/state", "/api/waveform", "/api/measure/",
-                  "/api/screen.png", "/api/info", "/static/")
+                  "/api/screen.png", "/api/info", "/static/", "/api/features/group/",
+                  "/api/features/schema", "/api/features/math")
 
 
 class _DropPolling(logging.Filter):
@@ -49,6 +51,17 @@ scope = Scope(SCOPE_HOST, SCOPE_PORT)
 cache = TTLCache()
 app = FastAPI(title="SDS Web", docs_url="/api/docs", openapi_url="/api/openapi.json")
 STATIC = Path(__file__).parent / "static"
+app.include_router(make_router(scope, cache))
+
+
+@app.middleware("http")
+async def static_revalidate(request, call_next):
+    # Make browsers revalidate (ETag) instead of running yesterday's JS
+    # after a redeploy.
+    resp = await call_next(request)
+    if request.url.path.startswith("/static/"):
+        resp.headers["Cache-Control"] = "no-cache"
+    return resp
 
 
 @app.exception_handler(ScopeError)

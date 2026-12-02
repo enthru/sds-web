@@ -489,9 +489,9 @@ function wire() {
   $("#trigLevel").onchange = e => { const v = parseSI(e.target.value); if (isFinite(v)) control("trig_level", st.trigger.source, v); };
   $$("#trigMode button").forEach(b => b.onclick = () => control("run", null, b.dataset.v));
 
-  $$(".tab").forEach(t => t.onclick = () => {
+  $$(".tab[data-view]").forEach(t => t.onclick = () => {
     view = t.dataset.view;
-    $$(".tab").forEach(x => x.classList.toggle("active", x === t));
+    $$(".tab[data-view]").forEach(x => x.classList.toggle("active", x === t));
     canvas.hidden = view !== "wave";
     $("#screenImg").hidden = view !== "screen";
     $("#meas").hidden = view !== "wave";
