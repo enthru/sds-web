@@ -20,6 +20,8 @@ let cursors = [];     // times (s), max 2
 let hoverX = null;    // css px inside canvas
 let lastErr = null;
 let lastRunMode = "AUTO"; // mode to restore on Run after Stop/Single
+let trigDrag = null;      // trigger level (V) while dragging it, else null
+let dragged = false;      // swallow the click that ends a drag
 
 // ------------------------------------------------------------------ helpers
 const PREFIX = [[1e9, "G"], [1e6, "M"], [1e3, "k"], [1, ""], [1e-3, "m"], [1e-6, "µ"], [1e-9, "n"], [1e-12, "p"]];
@@ -190,6 +192,10 @@ function vToY(v, ch, g) {
   const c = st.channels[ch];
   return g.h / 2 - (v + c.ofst) / c.vdiv * (g.h / VDIV);
 }
+function yToV(y, ch, g) {
+  const c = st.channels[ch];
+  return (g.h / 2 - y) / (g.h / VDIV) * c.vdiv - c.ofst;
+}
 
 function drawGrid(g) {
   ctx.fillStyle = "#000"; ctx.fillRect(0, 0, g.w, g.h);
@@ -247,15 +253,22 @@ function drawMarkers(g) {
   }
   // trigger level (right edge)
   const tr = st.trigger;
-  if (tr.level != null && st.channels[tr.source]?.on) {
-    const y = vToY(tr.level, tr.source, g);
+  const level = trigDrag ?? tr.level;
+  if (level != null && st.channels[tr.source]?.on) {
+    const y = vToY(level, tr.source, g);
     if (y >= 0 && y <= g.h) {
       ctx.fillStyle = "#ff8a1f";
       ctx.beginPath(); ctx.moveTo(g.w, y - s); ctx.lineTo(g.w - s * 1.4, y); ctx.lineTo(g.w, y + s); ctx.fill();
       ctx.setLineDash([4 * g.dpr, 4 * g.dpr]);
-      ctx.strokeStyle = "rgba(255,138,31,.35)"; ctx.lineWidth = g.dpr;
+      ctx.strokeStyle = trigDrag != null ? "rgba(255,138,31,.9)" : "rgba(255,138,31,.35)";
+      ctx.lineWidth = g.dpr;
       ctx.beginPath(); ctx.moveTo(0, y); ctx.lineTo(g.w, y); ctx.stroke();
       ctx.setLineDash([]);
+      if (trigDrag != null) {
+        ctx.fillStyle = "#ff8a1f"; ctx.textAlign = "right";
+        ctx.fillText(`T ${si(trigDrag, "V")}`, g.w - 16 * g.dpr, y - 6 * g.dpr);
+        ctx.textAlign = "left";
+      }
     }
   }
   // info labels
@@ -342,12 +355,60 @@ function updateReadouts(g) {
   ci.innerHTML = parts.join(" &nbsp; ");
 }
 
+// ------------------------------------------------- drag the trigger level
+// Grab the dashed level line (or its marker on the right) and drag. One write
+// on release: this firmware's SCPI dies after ~100 rapid writes.
+function nearTrigLevel(e) {
+  const tr = st?.trigger;
+  if (!tr || tr.level == null || !st.channels[tr.source]?.on) return false;
+  const g = plotGeom();
+  const y = vToY(tr.level, tr.source, g) / g.dpr;
+  return Math.abs(e.offsetY - y) <= 6 || (e.offsetX > g.cssW - 16 && Math.abs(e.offsetY - y) <= 10);
+}
+function levelAt(e) {
+  const g = plotGeom(), c = st.channels[st.trigger.source];
+  const y = Math.max(0, Math.min(g.h, e.offsetY * g.dpr));
+  const step = c.vdiv / 25;  // 1/25 div, the scope's own knob step
+  return +(Math.round(yToV(y, st.trigger.source, g) / step) * step).toPrecision(4);
+}
+canvas.addEventListener("pointerdown", e => {
+  if (e.button !== 0 || view !== "wave" || !nearTrigLevel(e)) return;
+  canvas.setPointerCapture(e.pointerId);
+  trigDrag = levelAt(e);
+  dragged = false;
+  e.preventDefault();
+  draw();
+});
+canvas.addEventListener("pointermove", e => {
+  if (trigDrag == null) {
+    canvas.style.cursor = nearTrigLevel(e) ? "ns-resize" : "";
+    return;
+  }
+  trigDrag = levelAt(e);
+  dragged = true;
+  draw();
+});
+async function endTrigDrag(e, commit) {
+  if (trigDrag == null) return;
+  const v = trigDrag, src = st.trigger.source;
+  if (canvas.hasPointerCapture(e.pointerId)) canvas.releasePointerCapture(e.pointerId);
+  if (commit && dragged && v !== st.trigger.level) {
+    await control("trig_level", src, v);  // refreshes state
+  }
+  trigDrag = null;
+  draw();
+}
+canvas.addEventListener("pointerup", e => endTrigDrag(e, true));
+canvas.addEventListener("pointercancel", e => endTrigDrag(e, false));
+
 canvas.addEventListener("mousemove", e => {
   hoverX = e.offsetX; draw();
 });
 canvas.addEventListener("mouseleave", () => { hoverX = null; draw(); });
 canvas.addEventListener("click", e => {
   if (!st) return;
+  if (dragged) { dragged = false; return; }  // that was a trigger drag
+  if (trigDrag != null || nearTrigLevel(e)) return;
   const t = xToT(e.offsetX * (window.devicePixelRatio || 1), plotGeom());
   if (cursors.length >= 2) cursors = [];
   cursors.push(t);
