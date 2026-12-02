@@ -19,6 +19,7 @@
 }
 * { box-sizing: border-box; }
 [hidden] { display: none !important; }
+body.offline .panel, body.offline .run button, body.offline .exports { opacity: .45; pointer-events: none; }
 html, body { margin: 0; height: 100%; }
 body {
   background: var(--bg); color: var(--text);

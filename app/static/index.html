@@ -74,6 +74,37 @@
     </div>
 
     <div class="card">
+      <h3>Сбор данных</h3>
+      <div class="row">
+        <span class="lbl">Режим</span>
+        <select id="acqMode">
+          <option value="SAMPLING">Обычный</option>
+          <option value="PEAK_DETECT">Пиковый детектор</option>
+          <option value="AVERAGE">Усреднение</option>
+          <option value="HIGH_RES">Hi-Res</option>
+        </select>
+      </div>
+      <div class="row" id="avgRow">
+        <span class="lbl">Усреднений</span>
+        <select id="acqAvg">
+          <option>4</option><option>16</option><option>32</option><option>64</option>
+          <option>128</option><option>256</option><option>512</option><option>1024</option>
+        </select>
+      </div>
+      <div class="row">
+        <span class="lbl">Память</span>
+        <select id="acqMsiz"></select>
+      </div>
+      <div class="row">
+        <span class="lbl">Интерполяция</span>
+        <div class="seg" id="acqSinx">
+          <button data-v="1">sin(x)/x</button>
+          <button data-v="0">линейная</button>
+        </div>
+      </div>
+    </div>
+
+    <div class="card">
       <h3>Синхронизация</h3>
       <div class="row">
         <span class="lbl">Источник</span>

@@ -97,7 +97,8 @@ function buildChannelCards() {
         </div></div>
       <div class="row"><span class="lbl">Щуп</span>
         <select data-f="attn">${PROBES.map(p => `<option value="${p}">${p}×</option>`).join("")}</select>
-        <label class="chk small"><input type="checkbox" data-f="bwl"> 20M</label></div>`;
+        <label class="chk small"><input type="checkbox" data-f="bwl"> 20M</label>
+        <label class="chk small"><input type="checkbox" data-f="invert"> Инв.</label></div>`;
     host.appendChild(card);
 
     $('[data-f="on"]', card).onchange = e => control("trace", ch, e.target.checked);
@@ -113,6 +114,7 @@ function buildChannelCards() {
     $$('[data-f="cpl"] button', card).forEach(b => b.onclick = () => control("cpl", ch, b.dataset.v));
     $('[data-f="attn"]', card).onchange = e => control("attn", ch, parseFloat(e.target.value));
     $('[data-f="bwl"]', card).onchange = e => control("bwl", ch, e.target.checked);
+    $('[data-f="invert"]', card).onchange = e => control("invert", ch, e.target.checked);
   }
 }
 
@@ -130,7 +132,22 @@ function renderState() {
     const sel = $('[data-f="attn"]', card);
     if (document.activeElement !== sel) sel.value = String(c.attn);
     $('[data-f="bwl"]', card).checked = c.bwl;
+    $('[data-f="invert"]', card).checked = c.invert;
   }
+  const aq = st.acquire;
+  const keep = el => document.activeElement === el;  // don't fight an open dropdown
+  if (!keep($("#acqMode"))) $("#acqMode").value = aq.mode;
+  $("#avgRow").hidden = aq.mode !== "AVERAGE";
+  if (!keep($("#acqAvg"))) $("#acqAvg").value = String(aq.averages);
+  const ms = $("#acqMsiz");
+  if (!keep(ms)) {
+    if (ms.dataset.opts !== aq.msiz_options.join()) {
+      ms.innerHTML = aq.msiz_options.map(o => `<option>${o}</option>`).join("");
+      ms.dataset.opts = aq.msiz_options.join();
+    }
+    ms.value = aq.msiz;
+  }
+  $$("#acqSinx button").forEach(b => b.classList.toggle("on", (b.dataset.v === "1") === aq.sinx));
   const tb = st.timebase;
   $("#tdiv").textContent = si(tb.tdiv, "s", 3) + "/";
   const dl = $("#delay");
@@ -364,9 +381,38 @@ async function refreshMeasure() {
 }
 
 // ------------------------------------------------------------------- loops
+let offline = false;
+function setOffline(v) {
+  if (v === offline) return;
+  offline = v;
+  document.body.classList.toggle("offline", v);
+  if (v) {
+    wave = null;
+    $("#meas").innerHTML = "";
+    const b = $("#status"); b.textContent = "Оффлайн"; b.className = "badge stop";
+    showErr("Осциллограф недоступен (выключен?). Подключусь сам, как только он появится.");
+    draw();
+  } else {
+    showErr(null);
+    refreshIdn();
+  }
+}
+async function refreshIdn() {
+  try {
+    const i = await api("/api/info");
+    if (i.idn) {
+      info.idn = i.idn;
+      $("#idn").textContent = `${i.idn} @ ${i.host}`;
+      document.title = `SDS Web · ${i.idn.split(",")[1] || ""}`;
+    }
+  } catch (_) { /* next state poll will tell */ }
+}
 async function refreshState() {
-  try { st = await api("/api/state"); renderState(); showErr(null); }
-  catch (e) { showErr("Нет связи с осциллографом: " + e.message); }
+  try { st = await api("/api/state"); setOffline(false); renderState(); }
+  catch (e) {
+    // any failure to reach the scope (or our server) = offline mode
+    setOffline(true);
+  }
 }
 
 let frames = 0, fpsT = performance.now();
@@ -381,7 +427,7 @@ function tickFps() {
 
 async function waveLoop() {
   while (true) {
-    const live = $("#live").checked && !document.hidden;
+    const live = $("#live").checked && !document.hidden && !offline;
     if (live && st && view === "wave") {
       const on = info.channels.filter(ch => st.channels[ch].on);
       if (on.length) {
@@ -390,7 +436,7 @@ async function waveLoop() {
           wave = await api(`/api/waveform?ch=${on.join(",")}&points=${pts}`);
           if (lastErr) showErr(null);
           tickFps();
-        } catch (e) { showErr(e.message); await sleep(1000); }
+        } catch (e) { await refreshState(); await sleep(1000); }
       } else wave = null;
       draw();
     } else if (live && view === "screen") {
@@ -406,7 +452,7 @@ function loadScreen() {
     const img = $("#screenImg");
     const n = new Image();
     n.onload = () => { img.src = n.src; if (lastErr) showErr(null); res(); };
-    n.onerror = () => { showErr("Не удалось получить экран"); setTimeout(res, 1000); };
+    n.onerror = () => { refreshState().then(() => setTimeout(res, 1000)); };
     n.src = `/api/screen.png?t=${Date.now()}`;
   });
 }
@@ -414,9 +460,9 @@ async function slowLoop() {
   while (true) {
     if (!document.hidden) {
       await refreshState();
-      if (view === "wave") await refreshMeasure();
+      if (view === "wave" && !offline) await refreshMeasure();
     }
-    await sleep(1000);
+    await sleep(offline ? 2000 : 1000);
   }
 }
 const sleep = ms => new Promise(r => setTimeout(r, ms));
@@ -435,6 +481,10 @@ function wire() {
   });
   $("#delay").onchange = e => { const v = parseSI(e.target.value); if (isFinite(v)) control("delay", null, v); };
   $("#trigSrc").onchange = e => control("trig_source", null, e.target.value);
+  $("#acqMode").onchange = e => control("acq_mode", null, e.target.value);
+  $("#acqAvg").onchange = e => control("averages", null, parseInt(e.target.value, 10));
+  $("#acqMsiz").onchange = e => control("msiz", null, e.target.value);
+  $$("#acqSinx button").forEach(b => b.onclick = () => control("sinx", null, b.dataset.v === "1"));
   $$("#trigSlope button").forEach(b => b.onclick = () => control("trig_slope", st.trigger.source, b.dataset.v));
   $("#trigLevel").onchange = e => { const v = parseSI(e.target.value); if (isFinite(v)) control("trig_level", st.trigger.source, v); };
   $$("#trigMode button").forEach(b => b.onclick = () => control("run", null, b.dataset.v));
@@ -476,13 +526,14 @@ function wire() {
 }
 
 async function main() {
+  // /api/info answers even with the scope off (idn: null)
   while (!info) {
     try { info = await api("/api/info"); }
-    catch (e) { showErr("Нет связи с осциллографом: " + e.message); await sleep(2000); }
+    catch (e) { showErr("Сервер недоступен: " + e.message); await sleep(2000); }
   }
   showErr(null);
-  $("#idn").textContent = `${info.idn} @ ${info.host}`;
-  document.title = `SDS Web · ${info.idn.split(",")[1] || ""}`;
+  $("#idn").textContent = info.idn ? `${info.idn} @ ${info.host}` : `${info.host}`;
+  if (info.idn) document.title = `SDS Web · ${info.idn.split(",")[1] || ""}`;
   buildChannelCards();
   wire();
   await refreshState();

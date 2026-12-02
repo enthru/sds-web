@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import csv
 import io
+import logging
 import os
 import time
 from pathlib import Path
@@ -13,13 +14,36 @@ from fastapi.responses import FileResponse, JSONResponse, Response, StreamingRes
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel
 
-from .scope import CHANNELS, TDIV_STEPS, VDIV_STEPS, Scope, ScopeError, TTLCache
+from .scope import CHANNELS, TDIV_STEPS, VDIV_STEPS, Scope, ScopeError, ScopeOffline, TTLCache
 
 SCOPE_HOST = os.environ.get("SCOPE_HOST", "192.168.100.26")
 SCOPE_PORT = int(os.environ.get("SCOPE_PORT", "5025"))
 SCPI_CONSOLE = os.environ.get("SCPI_CONSOLE", "1") not in ("0", "false", "no")
 # Max points per channel the scope is asked to send for live view.
 LIVE_POINTS = int(os.environ.get("LIVE_POINTS", "14000"))
+# Also access-log UI polling and k8s probes (several lines per second).
+LOG_POLLING = os.environ.get("LOG_POLLING", "0") in ("1", "true", "yes")
+
+logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s: %(message)s")
+
+_POLL_PREFIXES = ("/healthz", "/readyz", "/api/state", "/api/waveform", "/api/measure/",
+                  "/api/screen.png", "/api/info", "/static/")
+
+
+class _DropPolling(logging.Filter):
+    """Drop access-log lines for polling GETs; keep controls, console, exports."""
+
+    def filter(self, record: logging.LogRecord) -> bool:
+        # uvicorn.access args: (client, method, path, http_version, status)
+        try:
+            method, path = record.args[1], record.args[2].split("?", 1)[0]
+        except (TypeError, IndexError, AttributeError):
+            return True
+        return not (method == "GET" and (path == "/" or path.startswith(_POLL_PREFIXES)))
+
+
+if not LOG_POLLING:
+    logging.getLogger("uvicorn.access").addFilter(_DropPolling())
 
 scope = Scope(SCOPE_HOST, SCOPE_PORT)
 cache = TTLCache()
@@ -29,7 +53,8 @@ STATIC = Path(__file__).parent / "static"
 
 @app.exception_handler(ScopeError)
 async def scope_error(_, exc: ScopeError):
-    return JSONResponse({"error": str(exc)}, status_code=503)
+    return JSONResponse({"error": str(exc), "offline": isinstance(exc, ScopeOffline)},
+                        status_code=503, headers={"Retry-After": "2"})
 
 
 @app.exception_handler(ValueError)
@@ -67,12 +92,16 @@ def _envelope(v: np.ndarray, buckets: int) -> tuple[np.ndarray, np.ndarray]:
 
 # --------------------------------------------------------------------- probes
 @app.get("/healthz")
-def healthz():
-    return {"ok": True}
+async def healthz():
+    # async: answered on the event loop even if every worker thread is
+    # stuck waiting on the scope, so liveness never kills a healthy pod.
+    return {"ok": True, "scope_online": scope.online}
 
 
 @app.get("/readyz")
 def readyz():
+    """Is the *scope* reachable. Not for k8s probes: a switched-off scope is
+    normal and must not take the UI out of the Service."""
     try:
         return {"ok": True, "idn": cache.get("idn", 60, scope.idn)}
     except ScopeError as e:
@@ -82,8 +111,12 @@ def readyz():
 # ------------------------------------------------------------------------ api
 @app.get("/api/info")
 def info():
+    try:
+        idn = cache.get("idn", 60, scope.idn)
+    except ScopeError:
+        idn = None  # page still loads and waits for the scope
     return {
-        "idn": cache.get("idn", 60, scope.idn),
+        "idn": idn,
         "host": SCOPE_HOST,
         "channels": CHANNELS,
         "vdiv_steps": VDIV_STEPS,

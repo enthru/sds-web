@@ -6,6 +6,7 @@ reconnects transparently on any socket error.
 from __future__ import annotations
 
 import io
+import logging
 import math
 import socket
 import threading
@@ -19,6 +20,13 @@ VDIVS = 8
 CODES_PER_DIV = 25.0
 
 CHANNELS = ("C1", "C2")
+log = logging.getLogger("sds")
+
+ACQ_MODES = ("SAMPLING", "PEAK_DETECT", "AVERAGE", "HIGH_RES")
+AVG_COUNTS = (4, 16, 32, 64, 128, 256, 512, 1024)
+MSIZ_TWO_CH = ["7K", "70K", "700K", "7M"]
+MSIZ_ONE_CH = ["14K", "140K", "1.4M", "14M"]
+
 SET_GAP = 0.06  # seconds between a set-command and whatever follows
 
 # Allowed values for stepped controls (1-2-5 sequences).
@@ -38,6 +46,10 @@ class ScopeError(Exception):
     pass
 
 
+class ScopeOffline(ScopeError):
+    """Scope is known to be unreachable; raised without touching the network."""
+
+
 def _num(s: str) -> float | None:
     try:
         return float(s)
@@ -46,18 +58,48 @@ def _num(s: str) -> float | None:
 
 
 class Scope:
-    def __init__(self, host: str, port: int = 5025, timeout: float = 5.0):
+    # Reconnect backoff while the scope is off: 1, 2, 4, 5, 5... seconds.
+    BACKOFF_MIN = 1.0
+    BACKOFF_MAX = 5.0
+
+    def __init__(self, host: str, port: int = 5025, timeout: float = 5.0,
+                 connect_timeout: float = 1.5):
         self.host = host
         self.port = port
         self.timeout = timeout
+        self.connect_timeout = connect_timeout
         self._sock: socket.socket | None = None
         self._lock = threading.Lock()
-        self._sparsing: int | None = None
+        self._sparsing: str | None = None
+        self.online: bool | None = None  # None = not tried yet
+        self.last_error: str | None = None
+        self._backoff = 0.0
+        self._retry_at = 0.0
+        self._last_use = 0.0
+        threading.Thread(target=self._idle_closer, daemon=True, name="scope-idle").start()
+
+    # The scope serves exactly one SCPI client. Hold the socket only while
+    # someone is actually polling, so EasyScopeX/scripts can get in otherwise.
+    IDLE_CLOSE = 20.0
+
+    def _idle_closer(self) -> None:
+        while True:
+            time.sleep(5)
+            if self._sock is None or time.monotonic() - self._last_use < self.IDLE_CLOSE:
+                continue
+            if self._lock.acquire(blocking=False):
+                try:
+                    if self._sock is not None and time.monotonic() - self._last_use >= self.IDLE_CLOSE:
+                        self._close()
+                        log.info("scope idle for %.0fs, connection released", self.IDLE_CLOSE)
+                finally:
+                    self._lock.release()
 
     # ---------------------------------------------------------------- transport
     def _connect(self) -> socket.socket:
         if self._sock is None:
-            s = socket.create_connection((self.host, self.port), timeout=self.timeout)
+            s = socket.create_connection((self.host, self.port), timeout=self.connect_timeout)
+            s.settimeout(self.timeout)
             s.setsockopt(socket.IPPROTO_TCP, socket.TCP_NODELAY, 1)
             self._sock = s
             self._sparsing = None
@@ -119,18 +161,42 @@ class Scope:
             if buf.endswith(b"\n"):
                 return bytes(buf)
 
+    def _mark_online(self) -> None:
+        if self.online is not True:
+            log.info("scope %s:%d online", self.host, self.port)
+        self.online, self.last_error, self._backoff = True, None, 0.0
+
+    def _mark_offline(self, err: Exception) -> None:
+        if self.online is not False:
+            log.warning("scope %s:%d offline: %s (retrying every <=%.0fs, quietly)",
+                        self.host, self.port, err, self.BACKOFF_MAX)
+        self.online, self.last_error = False, str(err)
+        self._backoff = min(max(self._backoff * 2, self.BACKOFF_MIN), self.BACKOFF_MAX)
+        self._retry_at = time.monotonic() + self._backoff
+
     def _with_retry(self, fn):
         with self._lock:
+            if self._sock is None and time.monotonic() < self._retry_at:
+                raise ScopeOffline(f"scope {self.host}:{self.port} offline: {self.last_error}")
             last: Exception | None = None
-            for _ in range(2):
+            for attempt in range(2):
+                fresh = self._sock is None
                 try:
                     self._connect()
                     self._drain()
-                    return fn()
+                    result = fn()
+                    self._last_use = time.monotonic()
+                    self._mark_online()
+                    return result
                 except (OSError, ConnectionError) as e:
                     last = e
                     self._close()
-            raise ScopeError(f"scope {self.host}:{self.port} unreachable: {last}")
+                    # A failed fresh connect means the scope is gone: don't retry
+                    # now. A broken old socket deserves one reconnect attempt.
+                    if fresh or attempt:
+                        break
+            self._mark_offline(last)
+            raise ScopeOffline(f"scope {self.host}:{self.port} offline: {last}")
 
     # ----------------------------------------------------------------- basic IO
     def write(self, cmd: str) -> None:
@@ -207,20 +273,30 @@ class Scope:
         return self.query("*IDN?")
 
     def state(self) -> dict:
-        ch_cmds = []
-        for ch in CHANNELS:
-            ch_cmds += [f"{ch}:TRA?", f"{ch}:VDIV?", f"{ch}:OFST?", f"{ch}:CPL?",
-                        f"{ch}:ATTN?", f"{ch}:BWL?", f"{ch}:UNIT?"]
-        g_cmds = ["TDIV?", "TRDL?", "SARA?", "MSIZ?", "ACQW?", "TRMD?", "SAST?", "TRSE?"]
+        per_ch = ("TRA?", "VDIV?", "OFST?", "CPL?", "ATTN?", "BWL?", "UNIT?", "INVS?")
+        ch_cmds = [f"{ch}:{c}" for ch in CHANNELS for c in per_ch]
+        g_cmds = ["TDIV?", "TRDL?", "SARA?", "MSIZ?", "ACQW?", "TRMD?", "SAST?", "TRSE?",
+                  "AVGA?", "SXSA?"]
         r = self.query_many(ch_cmds + g_cmds)
         chans = {}
+        k = len(per_ch)
         for i, ch in enumerate(CHANNELS):
-            tra, vdiv, ofst, cpl, attn, bwl, unit = r[i * 7:(i + 1) * 7]
+            tra, vdiv, ofst, cpl, attn, bwl, unit, invs = r[i * k:(i + 1) * k]
             chans[ch] = {
                 "on": tra == "ON", "vdiv": _num(vdiv), "ofst": _num(ofst),
                 "cpl": cpl, "attn": _num(attn), "bwl": bwl == "ON", "unit": unit,
+                "invert": invs == "ON",
             }
-        tdiv, trdl, sara, msiz, acqw, trmd, sast, trse = r[len(ch_cmds):]
+        tdiv, trdl, sara, msiz, acqw, trmd, sast, trse, avga, sxsa = r[len(ch_cmds):]
+        n_on = sum(c["on"] for c in chans.values())
+        acq = {
+            "mode": acqw.split(",")[0],          # SAMPLING / PEAK_DETECT / AVERAGE / HIGH_RES
+            "averages": int(_num(avga) or 0),
+            "msiz": msiz,
+            # Depth doubles when a single channel gets the whole ADC.
+            "msiz_options": MSIZ_ONE_CH if n_on == 1 else MSIZ_TWO_CH,
+            "sinx": sxsa == "ON",
+        }
         trse_parts = trse.split(",")
         trig = {"type": trse_parts[0] if trse_parts else "",
                 "source": "", "mode": trmd, "status": sast}
@@ -235,6 +311,7 @@ class Scope:
             "channels": chans,
             "timebase": {"tdiv": _num(tdiv), "delay": _num(trdl), "sara": _num(sara),
                          "msiz": msiz, "acqw": acqw},
+            "acquire": acq,
             "trigger": trig,
         }
 
@@ -337,6 +414,22 @@ class Scope:
             cmds = [f"{ch or 'C1'}:TRSL {v}"]
         elif action == "trig_50":
             cmds = ["SET50"]
+        elif action == "invert":
+            cmds = [f"{ch}:INVS {'ON' if v else 'OFF'}"]
+        elif action == "acq_mode":
+            if v not in ACQ_MODES:
+                raise ValueError(f"mode must be one of {ACQ_MODES}")
+            cmds = [f"ACQW {v}"]
+        elif action == "averages":
+            if int(v) not in AVG_COUNTS:
+                raise ValueError(f"averages must be one of {AVG_COUNTS}")
+            cmds = [f"AVGA {int(v)}"]
+        elif action == "msiz":
+            if v not in MSIZ_ONE_CH + MSIZ_TWO_CH:
+                raise ValueError("bad memory depth")
+            cmds = [f"MSIZ {v}"]
+        elif action == "sinx":
+            cmds = [f"SXSA {'ON' if v else 'OFF'}"]
         else:
             raise ValueError(f"unknown action {action}")
 
