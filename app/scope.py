@@ -498,7 +498,9 @@ class Scope:
         elif action == "acq_mode":
             if v not in ACQ_MODES:
                 raise ValueError(f"mode must be one of {ACQ_MODES}")
-            cmds = [f"ACQW {v}"]
+            # fw 1.3.27: bare "ACQW SAMPLING" (as documented) lands in AVERAGE
+            # with the last count; only "SAMPLING,1" really selects normal mode.
+            cmds = ["ACQW SAMPLING,1" if v == "SAMPLING" else f"ACQW {v}"]
         elif action == "averages":
             if int(v) not in AVG_COUNTS:
                 raise ValueError(f"averages must be one of {AVG_COUNTS}")
