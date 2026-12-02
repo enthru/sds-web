@@ -1,0 +1,64 @@
+# SDS Web: web UI for Siglent SDS1000X-E oscilloscope.
+# The pod must be able to reach the scope's LAN IP on TCP 5025.
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: sds-web
+  labels: { app: sds-web }
+spec:
+  replicas: 1            # keep 1: one SCPI connection to the instrument
+  strategy: { type: Recreate }
+  selector:
+    matchLabels: { app: sds-web }
+  template:
+    metadata:
+      labels: { app: sds-web }
+    spec:
+      containers:
+        - name: sds-web
+          image: sds-web:latest      # replace with your registry/image:tag
+          imagePullPolicy: IfNotPresent
+          env:
+            - { name: SCOPE_HOST, value: "192.168.100.26" }
+            - { name: SCOPE_PORT, value: "5025" }
+            - { name: SCPI_CONSOLE, value: "1" }   # "0" disables raw SCPI console
+          ports:
+            - { name: http, containerPort: 8000 }
+          livenessProbe:
+            httpGet: { path: /healthz, port: http }
+            periodSeconds: 20
+          readinessProbe:
+            httpGet: { path: /healthz, port: http }
+            periodSeconds: 10
+          resources:
+            requests: { cpu: 50m, memory: 96Mi }
+            limits: { memory: 256Mi }
+          securityContext:
+            runAsNonRoot: true
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities: { drop: [ALL] }
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: sds-web
+spec:
+  selector: { app: sds-web }
+  ports:
+    - { name: http, port: 80, targetPort: http }
+---
+# Optional: adjust host / ingressClassName to your cluster.
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  name: sds-web
+spec:
+  rules:
+    - host: sds.local
+      http:
+        paths:
+          - path: /
+            pathType: Prefix
+            backend:
+              service: { name: sds-web, port: { name: http } }

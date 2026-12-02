@@ -1,0 +1,120 @@
+<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>SDS Web</title>
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='6' fill='%23111'/%3E%3Cpath d='M3 16c3-9 6-9 9 0s6 9 9 0 6-9 8 0' stroke='%23f5d90a' stroke-width='3' fill='none'/%3E%3C/svg%3E">
+<link rel="stylesheet" href="/static/style.css">
+</head>
+<body>
+<header>
+  <div class="brand">
+    <span class="logo">SDS</span>
+    <span id="idn" class="idn">подключение…</span>
+  </div>
+  <div class="run">
+    <span id="status" class="badge">—</span>
+    <button data-act="run" class="btn run-btn" title="Run">Run</button>
+    <button data-act="stop" class="btn stop-btn" title="Stop">Stop</button>
+    <button data-act="single" class="btn" title="Single">Single</button>
+    <button data-act="autoset" class="btn" title="Auto Setup">Auto</button>
+  </div>
+</header>
+
+<main>
+  <section class="view">
+    <div class="view-bar">
+      <div class="tabs">
+        <button class="tab active" data-view="wave">Осциллограмма</button>
+        <button class="tab" data-view="screen">Экран прибора</button>
+      </div>
+      <div class="view-tools">
+        <label class="chk"><input type="checkbox" id="live" checked> Live</label>
+        <span id="fps" class="muted mono"></span>
+      </div>
+    </div>
+
+    <div class="plot-wrap" id="plotWrap">
+      <canvas id="plot"></canvas>
+      <img id="screenImg" alt="Экран осциллографа" hidden>
+      <div id="readout" class="readout mono" hidden></div>
+      <div id="err" class="err" hidden></div>
+    </div>
+
+    <div class="under">
+      <div class="cursors mono" id="cursorInfo">Клик по графику ставит курсор A, второй клик курсор B, Esc сбрасывает</div>
+      <div class="exports">
+        <a class="btn ghost" id="dlPng" href="/api/screen.png?download=1">PNG экрана</a>
+        <a class="btn ghost" id="dlCsv" href="/api/export.csv?ch=C1">CSV (полная запись)</a>
+      </div>
+    </div>
+
+    <div class="meas" id="meas"></div>
+  </section>
+
+  <aside class="panel">
+    <div id="chCards"></div>
+
+    <div class="card">
+      <h3>Развёртка</h3>
+      <div class="row">
+        <span class="lbl">Время/дел</span>
+        <div class="stepper">
+          <button data-step="tdiv" data-dir="-1">−</button>
+          <span id="tdiv" class="val mono">—</span>
+          <button data-step="tdiv" data-dir="1">+</button>
+        </div>
+      </div>
+      <div class="row">
+        <span class="lbl">Задержка</span>
+        <input id="delay" class="num mono" type="text" inputmode="decimal" placeholder="0 s">
+      </div>
+      <div class="row muted mono small" id="acq"></div>
+    </div>
+
+    <div class="card">
+      <h3>Синхронизация</h3>
+      <div class="row">
+        <span class="lbl">Источник</span>
+        <select id="trigSrc">
+          <option value="C1">CH1</option><option value="C2">CH2</option>
+          <option value="EX">EXT</option><option value="EX5">EXT/5</option><option value="LINE">AC Line</option>
+        </select>
+      </div>
+      <div class="row">
+        <span class="lbl">Фронт</span>
+        <div class="seg" id="trigSlope">
+          <button data-v="POS" title="Нарастающий">↗</button>
+          <button data-v="NEG" title="Спадающий">↘</button>
+          <button data-v="WINDOW" title="Оба">↕</button>
+        </div>
+      </div>
+      <div class="row">
+        <span class="lbl">Уровень</span>
+        <input id="trigLevel" class="num mono" type="text" inputmode="decimal">
+        <button class="btn small" data-act="trig_50">50%</button>
+      </div>
+      <div class="row">
+        <span class="lbl">Режим</span>
+        <div class="seg" id="trigMode">
+          <button data-v="AUTO">Auto</button>
+          <button data-v="NORM">Normal</button>
+        </div>
+      </div>
+    </div>
+
+    <details class="card" id="consoleCard">
+      <summary><h3>SCPI-консоль</h3></summary>
+      <form id="consoleForm" class="console-form">
+        <input id="consoleIn" class="mono" placeholder="*IDN?" autocomplete="off" spellcheck="false">
+        <button class="btn small">Send</button>
+      </form>
+      <pre id="consoleOut" class="console-out mono"></pre>
+    </details>
+  </aside>
+</main>
+
+<script src="/static/app.js"></script>
+</body>
+</html>
