@@ -72,6 +72,7 @@ main { flex: 1; display: grid; grid-template-columns: 1fr 300px; min-height: 0; 
 .plot-wrap {
   position: relative; background: #000; border: 1px solid var(--line); border-radius: var(--radius);
   aspect-ratio: 14 / 8; width: 100%; max-height: calc(100vh - 260px); overflow: hidden;
+  flex-shrink: 0;  /* an open feature group must not squash the plot; the view scrolls instead */
 }
 .plot-wrap canvas { width: 100%; height: 100%; display: block; cursor: crosshair; }
 .plot-wrap img { width: 100%; height: 100%; object-fit: contain; display: block; image-rendering: pixelated; }
@@ -152,7 +153,14 @@ details[open].card summary h3::before { content: "▾ "; }
 }
 
 /* ---- feature panel ---- */
-#featToggle.on { color: var(--muted); }
+.feat-fold {
+  margin-left: auto; width: 30px; height: 28px; padding: 0; justify-content: center;
+  background: transparent; border-color: transparent; color: var(--muted);
+}
+.feat-fold:hover { color: var(--text); }
+.feat-fold svg { transition: transform .15s; transform: rotate(180deg); }
+.feat-fold.open svg { transform: none; }
+.feat-fold.open { border-color: var(--line); color: var(--text); }
 body.feat-hidden .plot-wrap { max-height: calc(100vh - 200px); }
 .feat { border-top: 1px solid var(--line); padding-top: 10px; }
 .feat-tabs { display: flex; flex-wrap: wrap; gap: 4px; align-items: center; }

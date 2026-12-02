@@ -273,6 +273,22 @@ const Feat = (() => {
     }
   }
 
+  let last = null;  // group the chevron reopens
+  function open(id) {
+    current = id;
+    if (id) { last = id; try { localStorage.setItem("featGroup", id); } catch (_) {} }
+    $$("#featTabs .tab").forEach(t => t.classList.toggle("active", t.dataset.g === current));
+    const fold = $("#featFold");
+    fold.classList.toggle("open", !!current);
+    fold.title = current ? "Свернуть панель" : "Развернуть панель";
+    fold.setAttribute("aria-expanded", current ? "true" : "false");
+    document.body.classList.toggle("feat-hidden", !current);
+    $("#featBody").innerHTML = current ? '<p class="fhelp">Загрузка…</p>' : "";
+    data = null;
+    if (current) load(true);
+    if (typeof draw === "function") requestAnimationFrame(draw);
+  }
+
   async function init() {
     try { schema = await api("/api/features/schema"); }
     catch (_) { setTimeout(init, 3000); return; }
@@ -280,18 +296,20 @@ const Feat = (() => {
     tabs.append(el("span", { class: "feat-title", text: "Функции прибора" }));
     for (const g of schema.groups) {
       const b = el("button", { class: "tab", text: g.label, "data-g": g.id });
-      b.onclick = () => {
-        const same = current === g.id;
-        current = same ? null : g.id;
-        $$("#featTabs .tab").forEach(t => t.classList.toggle("active", t.dataset.g === current));
-        $("#featBody").innerHTML = current ? '<p class="fhelp">Загрузка…</p>' : "";
-        data = null;
-        if (current) load(true);
-      };
+      b.onclick = () => open(current === g.id ? null : g.id);
       tabs.append(b);
     }
+    const fold = el("button", { class: "feat-fold", id: "featFold", type: "button" });
+    fold.innerHTML = '<svg viewBox="0 0 16 16" width="16" height="16" aria-hidden="true"><path d="M4 10l4-4 4 4" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg>';
+    fold.onclick = () => open(current ? null : (last || schema.groups[0].id));
+    tabs.append(fold);
+    try {
+      const saved = localStorage.getItem("featGroup");
+      if (saved && schema.groups.some(g => g.id === saved)) last = saved;
+    } catch (_) {}
+    open(null);
     // poll the open group gently
-    setInterval(() => { if (current && !$("#feat").hidden && !document.hidden && !busy && !offline) load(); }, 2000);
+    setInterval(() => { if (current && !document.hidden && !busy && !offline) load(); }, 2000);
   }
   init();
   return { reload: () => load(true) };
