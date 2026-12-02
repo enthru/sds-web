@@ -152,6 +152,8 @@ details[open].card summary h3::before { content: "▾ "; }
 }
 
 /* ---- feature panel ---- */
+#featToggle.on { color: var(--muted); }
+body.feat-hidden .plot-wrap { max-height: calc(100vh - 200px); }
 .feat { border-top: 1px solid var(--line); padding-top: 10px; }
 .feat-tabs { display: flex; flex-wrap: wrap; gap: 4px; align-items: center; }
 .feat-title { font-size: 12px; text-transform: uppercase; letter-spacing: .06em; color: var(--muted); margin-right: 8px; }

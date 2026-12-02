@@ -107,6 +107,8 @@ def handle(cmd: str) -> bytes | None:
         return f"CUST{i}:C1,FREQ,****\n".encode()
     if up.startswith("PAVA? STAT"):
         return f"STAT{up[-1]}:OFF\n".encode()
+    if ":PAVA?" in up and up[:2] in ("C1", "C2"):
+        STATE[f"{up[:2]}:TRA"] = "ON"  # real fw 1.3.27 does this too
     if up.endswith(":PAVA? ALL"):
         return (b"MAX,5.2E-01,MIN,-5.1E-01,PKPK,1.03E+00,TOP,5.0E-01,BASE,-5.0E-01,AMPL,1.0E+00,"
                 b"MEAN,4.0E-03,RMS,3.6E-01,PER,1.0E-06,FREQ,1.000000E+06,RISE,2.9E-07,FALL,2.9E-07,"

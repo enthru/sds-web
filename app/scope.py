@@ -377,7 +377,18 @@ class Scope:
         }
 
     def measure(self, ch: str) -> dict:
-        txt = self.query(f"{ch}:PAVA? ALL")
+        # Firmware quirk: any Cx:PAVA? switches a hidden channel back on. The UI
+        # polls by its last known state, so a channel just switched off would
+        # pop right back. Check TRA? under the same lock and skip if it's off.
+        def run():
+            self._send_raw(f"{ch}:TRA?")
+            if self._recv_line().decode("ascii", "replace").strip() != "ON":
+                return ""
+            self._send_raw(f"{ch}:PAVA? ALL")
+            return self._recv_line().decode("ascii", "replace").strip()
+        txt = self._with_retry(run)
+        if not txt:
+            return {}
         parts = txt.split(",")
         out = {}
         for k, v in zip(parts[0::2], parts[1::2]):

@@ -291,7 +291,7 @@ const Feat = (() => {
       tabs.append(b);
     }
     // poll the open group gently
-    setInterval(() => { if (current && !document.hidden && !busy && !offline) load(); }, 2000);
+    setInterval(() => { if (current && !$("#feat").hidden && !document.hidden && !busy && !offline) load(); }, 2000);
   }
   init();
   return { reload: () => load(true) };

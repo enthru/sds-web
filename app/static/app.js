@@ -367,7 +367,7 @@ async function refreshMeasure() {
   host.innerHTML = "";
   on.forEach((ch, i) => {
     const m = res[i];
-    if (!m) return;
+    if (!m || !Object.keys(m).length) return;  // channel was off on the scope
     for (const [k, u] of MEAS_KEYS) {
       const div = document.createElement("div");
       div.className = "m";
@@ -498,6 +498,21 @@ function wire() {
     $("#cursorInfo").style.visibility = view === "wave" ? "" : "hidden";
     if (view === "screen") loadScreen(); else draw();
   });
+
+  // bottom feature panel: collapsible, remembered per browser
+  const featBtn = $("#featToggle");
+  const setFeat = show => {
+    $("#feat").hidden = !show;
+    document.body.classList.toggle("feat-hidden", !show);
+    featBtn.textContent = show ? "Скрыть функции" : "Функции прибора";
+    featBtn.classList.toggle("on", show);
+    try { localStorage.setItem("featHidden", show ? "0" : "1"); } catch (_) {}
+    if (view === "wave") requestAnimationFrame(draw);
+  };
+  let featShown = true;
+  try { featShown = localStorage.getItem("featHidden") !== "1"; } catch (_) {}
+  setFeat(featShown);
+  featBtn.onclick = () => setFeat($("#feat").hidden);
 
   if (!info.console) $("#consoleCard").hidden = true;
   $("#consoleForm").onsubmit = async e => {
