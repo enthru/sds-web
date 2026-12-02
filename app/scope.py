@@ -401,9 +401,13 @@ class Scope:
 
         If max_points is set and the record is longer, ask the scope to decimate
         (WFSU SP) so we don't haul megabytes over the network every frame.
-        Returns dict(t0, dt, volts: np.ndarray).
+        Returns dict(t0, dt, volts: np.ndarray), or None if the channel is off.
         """
         def run():
+            # Like PAVA?, WF? switches a hidden channel back on (fw 1.3.27).
+            self._send_raw(f"{ch}:TRA?")
+            if self._recv_line().decode("ascii", "replace").strip() != "ON":
+                return None
             vals = []
             for c in (f"{ch}:VDIV?", f"{ch}:OFST?", "TDIV?", "TRDL?", "SARA?", f"SANU? {ch}"):
                 self._send_raw(c)
@@ -421,7 +425,10 @@ class Scope:
             data = self._read_block()
             return vdiv, ofst, tdiv, trdl, sara, sanu, data
 
-        vdiv, ofst, tdiv, trdl, sara, sanu, data = self._with_retry(run)
+        got = self._with_retry(run)
+        if got is None:
+            return None
+        vdiv, ofst, tdiv, trdl, sara, sanu, data = got
         codes = np.frombuffer(data, dtype=np.int8).astype(np.float64)
         volts = np.round(codes * (vdiv / CODES_PER_DIV) - ofst, 7)
         # Derive the step from what actually arrived, not from what we asked for.

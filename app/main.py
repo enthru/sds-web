@@ -156,6 +156,8 @@ def waveform(ch: str = Query("C1"), points: int = Query(2000, ge=100, le=20000))
     for c in [x for x in ch.upper().split(",") if x]:
         c = _check_ch(c)
         w = cache.get(("wf", c), 0.15, lambda c=c: scope.waveform(c, LIVE_POINTS))
+        if w is None:
+            continue  # channel is off on the scope
         idx, v = _envelope(w["volts"], points)
         out["channels"][c] = {
             "t0": w["t0"], "dt": w["dt"], "n": int(len(w["volts"])),
@@ -179,6 +181,9 @@ def export_csv(ch: str = Query("C1"), full: bool = Query(True)):
     """Full-resolution (or live-resolution) waveform dump as CSV."""
     chans = [_check_ch(c) for c in ch.split(",") if c]
     waves = {c: scope.waveform(c, None if full else LIVE_POINTS) for c in chans}
+    off = [c for c, w in waves.items() if w is None]
+    if off:
+        raise HTTPException(409, f"channel off: {','.join(off)}")
     n = min(len(w["volts"]) for w in waves.values())
     w0 = waves[chans[0]]
     t = w0["t0"] + np.arange(n) * w0["dt"]
