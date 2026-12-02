@@ -153,14 +153,14 @@ details[open].card summary h3::before { content: "▾ "; }
 }
 
 /* ---- feature panel ---- */
+.feat-handle { display: flex; justify-content: center; margin: -21px 0 4px; }
 .feat-fold {
-  margin-left: auto; width: 30px; height: 28px; padding: 0; justify-content: center;
-  background: transparent; border-color: transparent; color: var(--muted);
+  width: 56px; height: 22px; padding: 0; justify-content: center; border-radius: 999px;
+  background: var(--panel); border: 1px solid var(--line); color: var(--muted);
 }
-.feat-fold:hover { color: var(--text); }
-.feat-fold svg { transition: transform .15s; transform: rotate(180deg); }
-.feat-fold.open svg { transform: none; }
-.feat-fold.open { border-color: var(--line); color: var(--text); }
+.feat-fold:hover { color: var(--text); border-color: #3c4554; background: var(--card); }
+.feat-fold svg { transition: transform .15s; }
+.feat-fold.open svg { transform: rotate(180deg); }  /* open: points down = push the panel away */
 body.feat-hidden .plot-wrap { max-height: calc(100vh - 200px); }
 .feat { border-top: 1px solid var(--line); padding-top: 10px; }
 .feat-tabs { display: flex; flex-wrap: wrap; gap: 4px; align-items: center; }
