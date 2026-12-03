@@ -57,6 +57,7 @@ header {
 .btn:active, button:active { transform: translateY(1px); }
 .btn.small { padding: 3px 8px; font-size: 12px; }
 .btn.ghost { background: transparent; }
+.lang-btn { margin-left: 6px; font-size: 12px; padding: 5px 8px; color: var(--muted); }
 .run-btn { border-color: rgba(60,207,110,.5); }
 .stop-btn { border-color: rgba(255,77,77,.5); }
 
