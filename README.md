@@ -6,6 +6,8 @@ Web UI for Siglent SDS1000X-E oscilloscopes (tested on an SDS1202X-E,
 firmware 1.3.27). The scope has no built-in web server (port 80 is closed),
 so the UI talks SCPI over TCP 5025.
 
+Docs: [user guide](docs/en/user-guide.md) · [REST API](docs/en/api.md)
+
 ## Features
 
 - live vector waveform (min/max envelope, peaks are never lost), 14×8 grid,
