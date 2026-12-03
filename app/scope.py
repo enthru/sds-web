@@ -20,6 +20,10 @@ VDIVS = 8
 CODES_PER_DIV = 25.0
 
 CHANNELS = ("C1", "C2")
+SLOW_PER_CH = ("VDIV?", "OFST?", "CPL?", "ATTN?", "BWL?", "UNIT?", "INVS?")
+SLOW_CH_CMDS = [f"{ch}:{c}" for ch in CHANNELS for c in SLOW_PER_CH]
+SLOW_G_CMDS = ["TDIV?", "TRDL?", "SARA?", "MSIZ?", "ACQW?", "TRSE?", "SXSA?"]
+
 log = logging.getLogger("sds")
 
 ACQ_MODES = ("SAMPLING", "PEAK_DETECT", "AVERAGE", "HIGH_RES")
@@ -29,6 +33,7 @@ MSIZ_ONE_CH = ["14K", "140K", "1.4M", "14M"]
 
 SET_GAP = 0.06  # seconds between a set-command and whatever follows
 WF_PARAMS_TTL = 0.5  # s to reuse a channel's VDIV/OFST/TDIV/... between frames
+STATE_SLOW_TTL = 3.0  # s to reuse settings in state() that only change when set
 
 # Allowed values for stepped controls (1-2-5 sequences).
 VDIV_STEPS = [
@@ -73,6 +78,7 @@ class Scope:
         self._lock = threading.Lock()
         self._sparsing: str | None = None
         self._averages = 16  # last AVERAGE count seen in ACQW? (see state())
+        self._slow: tuple | None = None  # (monotonic, parsed slow part of state())
         self._wf_params: dict = {}  # ch -> (monotonic, [vdiv, ofst, tdiv, trdl, sara, sanu])
         self.online: bool | None = None  # None = not tried yet
         self.last_error: str | None = None
@@ -123,6 +129,7 @@ class Scope:
         if "?" not in cmd:
             if not cmd.startswith("WFSU"):
                 self._wf_params.clear()  # any setting may change scaling
+                self._slow = None        # ...and what state() reports
             # Firmware quirk (1.3.27): if the next command lands in the same
             # read, the parser takes the rest of the buffer as the argument
             # ("TDIV 1E-3\n*OPC?" -> unparsable -> silently 1 ns/div). Queries
@@ -340,39 +347,67 @@ class Scope:
         return self.query("*IDN?")
 
     def state(self) -> dict:
-        per_ch = ("TRA?", "VDIV?", "OFST?", "CPL?", "ATTN?", "BWL?", "UNIT?", "INVS?")
-        ch_cmds = [f"{ch}:{c}" for ch in CHANNELS for c in per_ch]
-        g_cmds = ["TDIV?", "TRDL?", "SARA?", "MSIZ?", "ACQW?", "TRMD?", "SAST?", "TRSE?",
-                  "SXSA?"]
-        r = self.query_many(ch_cmds + g_cmds)
+        """Scope settings for the UI.
+
+        The scope answers one query at a time (5-190 ms each) and the live view
+        competes for the same link, so only what changes on its own is asked
+        every call: channel on/off, trigger mode and status. The rest is kept
+        for STATE_SLOW_TTL; any set-command we send drops it at once (see
+        _send_raw), so only front-panel changes show up late.
+        """
+        fast = [f"{ch}:TRA?" for ch in CHANNELS] + ["TRMD?", "SAST?"]
+
+        def run():
+            # Decide under the connection lock: a control that ran while we
+            # waited for it has dropped self._slow, and we must see that.
+            hit = self._slow
+            need = hit is None or time.monotonic() - hit[0] > STATE_SLOW_TTL
+            out = []
+            for c in fast + (SLOW_CH_CMDS + SLOW_G_CMDS if need else []):
+                self._send_raw(c)
+                out.append(self._recv_line().decode("ascii", "replace").strip())
+            return hit, need, out
+        hit, need_slow, r = self._with_retry(run)
+        tras, (trmd, sast) = r[:len(CHANNELS)], r[len(CHANNELS):len(fast)]
+        if need_slow:
+            slow = self._parse_slow(r[len(fast):])
+            self._slow = (time.monotonic(), slow)
+        else:
+            slow = hit[1]
+
+        chans = {ch: {"on": tra == "ON", **slow["channels"][ch]}
+                 for ch, tra in zip(CHANNELS, tras)}
+        n_on = sum(c["on"] for c in chans.values())
+        acq = dict(slow["acquire"])
+        # Depth doubles when a single channel gets the whole ADC.
+        acq["msiz_options"] = MSIZ_ONE_CH if n_on == 1 else MSIZ_TWO_CH
+        trig = dict(slow["trigger"], mode=trmd, status=sast)
+        return {"channels": chans, "timebase": slow["timebase"], "acquire": acq, "trigger": trig}
+
+    def _parse_slow(self, r: list[str]) -> dict:
+        k = len(SLOW_PER_CH)
         chans = {}
-        k = len(per_ch)
         for i, ch in enumerate(CHANNELS):
-            tra, vdiv, ofst, cpl, attn, bwl, unit, invs = r[i * k:(i + 1) * k]
+            vdiv, ofst, cpl, attn, bwl, unit, invs = r[i * k:(i + 1) * k]
             chans[ch] = {
-                "on": tra == "ON", "vdiv": _num(vdiv), "ofst": _num(ofst),
-                "cpl": cpl, "attn": _num(attn), "bwl": bwl == "ON", "unit": unit,
-                "invert": invs == "ON",
+                "vdiv": _num(vdiv), "ofst": _num(ofst), "cpl": cpl, "attn": _num(attn),
+                "bwl": bwl == "ON", "unit": unit, "invert": invs == "ON",
             }
-        tdiv, trdl, sara, msiz, acqw, trmd, sast, trse, sxsa = r[len(ch_cmds):]
+        tdiv, trdl, sara, msiz, acqw, trse, sxsa = r[len(SLOW_CH_CMDS):]
         # Never poll AVGA?: on fw 1.3.27 the query itself switches acquisition
         # to AVERAGE. In average mode ACQW? carries the count ("AVERAGE,16");
         # otherwise show the last one seen.
         acqw_parts = acqw.split(",")
         if len(acqw_parts) > 1 and _num(acqw_parts[1]):
             self._averages = int(_num(acqw_parts[1]))
-        n_on = sum(c["on"] for c in chans.values())
         acq = {
-            "mode": acqw.split(",")[0],          # SAMPLING / PEAK_DETECT / AVERAGE / HIGH_RES
+            "mode": acqw_parts[0],          # SAMPLING / PEAK_DETECT / AVERAGE / HIGH_RES
             "averages": self._averages,
             "msiz": msiz,
-            # Depth doubles when a single channel gets the whole ADC.
-            "msiz_options": MSIZ_ONE_CH if n_on == 1 else MSIZ_TWO_CH,
             "sinx": sxsa == "ON",
         }
         trse_parts = trse.split(",")
-        trig = {"type": trse_parts[0] if trse_parts else "",
-                "source": "", "mode": trmd, "status": sast}
+        trig = {"type": trse_parts[0] if trse_parts else "", "source": ""}
         if "SR" in trse_parts:
             trig["source"] = trse_parts[trse_parts.index("SR") + 1]
         src = trig["source"]
@@ -546,6 +581,7 @@ class TTLCache:
 
     def __init__(self):
         self._d: dict = {}
+        self._gen = 0
         self._lock = threading.Lock()
 
     def get(self, key, ttl: float, fn):
@@ -554,11 +590,16 @@ class TTLCache:
             hit = self._d.get(key)
             if hit and now - hit[0] < ttl:
                 return hit[1]
+            gen = self._gen
         val = fn()
         with self._lock:
-            self._d[key] = (time.monotonic(), val)
+            # A clear() while fn ran means val may predate a setting change:
+            # hand it to this caller but don't serve it to the next one.
+            if gen == self._gen:
+                self._d[key] = (time.monotonic(), val)
         return val
 
     def clear(self):
         with self._lock:
             self._d.clear()
+            self._gen += 1
