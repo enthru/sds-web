@@ -28,6 +28,7 @@ MSIZ_TWO_CH = ["7K", "70K", "700K", "7M"]
 MSIZ_ONE_CH = ["14K", "140K", "1.4M", "14M"]
 
 SET_GAP = 0.06  # seconds between a set-command and whatever follows
+WF_PARAMS_TTL = 0.5  # s to reuse a channel's VDIV/OFST/TDIV/... between frames
 
 # Allowed values for stepped controls (1-2-5 sequences).
 VDIV_STEPS = [
@@ -72,6 +73,7 @@ class Scope:
         self._lock = threading.Lock()
         self._sparsing: str | None = None
         self._averages = 16  # last AVERAGE count seen in ACQW? (see state())
+        self._wf_params: dict = {}  # ch -> (monotonic, [vdiv, ofst, tdiv, trdl, sara, sanu])
         self.online: bool | None = None  # None = not tried yet
         self.last_error: str | None = None
         self._backoff = 0.0
@@ -119,6 +121,8 @@ class Scope:
         assert self._sock is not None
         self._sock.sendall((cmd + "\n").encode("ascii"))
         if "?" not in cmd:
+            if not cmd.startswith("WFSU"):
+                self._wf_params.clear()  # any setting may change scaling
             # Firmware quirk (1.3.27): if the next command lands in the same
             # read, the parser takes the rest of the buffer as the argument
             # ("TDIV 1E-3\n*OPC?" -> unparsable -> silently 1 ns/div). Queries
@@ -284,6 +288,7 @@ class Scope:
         """Console: send arbitrary SCPI, return whatever comes back (text)."""
         def run():
             self._sparsing = None  # console may have changed WFSU
+            self._wf_params.clear()
             self._send_raw(cmd)
             if "?" not in cmd:
                 return ""
@@ -415,10 +420,18 @@ class Scope:
             self._send_raw(f"{ch}:TRA?")
             if self._recv_line().decode("ascii", "replace").strip() != "ON":
                 return None
-            vals = []
-            for c in (f"{ch}:VDIV?", f"{ch}:OFST?", "TDIV?", "TRDL?", "SARA?", f"SANU? {ch}"):
-                self._send_raw(c)
-                vals.append(float(self._recv_line()))
+            # Scaling changes rarely but costs 6 round trips (~100 ms) per
+            # frame, so reuse it briefly. Our own controls and the console
+            # drop it at once; a front-panel change shows within WF_PARAMS_TTL.
+            hit = self._wf_params.get(ch)
+            if hit and time.monotonic() - hit[0] < WF_PARAMS_TTL:
+                vals = hit[1]
+            else:
+                vals = []
+                for c in (f"{ch}:VDIV?", f"{ch}:OFST?", "TDIV?", "TRDL?", "SARA?", f"SANU? {ch}"):
+                    self._send_raw(c)
+                    vals.append(float(self._recv_line()))
+                self._wf_params[ch] = (time.monotonic(), vals)
             vdiv, ofst, tdiv, trdl, sara, sanu = vals
             # Firmware only honours SP (sparsing) when NP is non-zero.
             setup = "SP,0,NP,0,FP,0"
