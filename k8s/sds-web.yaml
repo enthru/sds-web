@@ -16,8 +16,8 @@ spec:
     spec:
       containers:
         - name: sds-web
-          image: sds-web:latest      # replace with your registry/image:tag
-          imagePullPolicy: IfNotPresent
+          image: ghcr.io/enthru/sds-web:latest   # or a release tag, e.g. :0.1.0
+          imagePullPolicy: Always
           env:
             - { name: SCOPE_HOST, value: "192.168.100.26" }
             - { name: SCOPE_PORT, value: "5025" }

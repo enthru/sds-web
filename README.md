@@ -38,11 +38,15 @@ Docs: [user guide](docs/en/user-guide.md) · [REST API](docs/en/api.md)
 
 ## Running
 
+Ready image for amd64 and arm64 (Raspberry Pi, Apple Silicon), built for every
+[release](https://github.com/enthru/sds-web/releases):
+
 ```sh
-docker build -t sds-web .
-docker run -d -p 8000:8000 -e SCOPE_HOST=192.168.100.26 sds-web
+docker run -d -p 8000:8000 -e SCOPE_HOST=192.168.100.26 ghcr.io/enthru/sds-web:latest
 # http://localhost:8000
 ```
+
+Or build it yourself: `docker build -t sds-web .`
 
 Locally without a container:
 
@@ -52,7 +56,7 @@ SCOPE_HOST=192.168.100.26 .venv/bin/uvicorn app.main:app --port 8000
 ```
 
 Kubernetes: `k8s/sds-web.yaml` (Deployment + Service + Ingress). Before applying,
-set `image:` to your registry path and the Ingress host. The pod must reach the
+set the Ingress host (and pin `image:` to a release tag if you like). The pod must reach the
 scope's LAN address on TCP 5025.
 
 | Variable       | Default          | What it does                                      |
@@ -136,6 +140,13 @@ UI texts are written in Russian. English translations of the page's own texts
 live in `app/static/i18n.js`; those of the feature registry (`app/features.py`)
 live in `app/i18n.py`, and the API serves them in the requested language. A new
 string goes into the table next to its code.
+
+## Releases
+
+`git tag v0.2.0 && git push origin v0.2.0` — GitHub Actions
+(`.github/workflows/release.yml`) builds the image for amd64 and arm64, pushes
+it to `ghcr.io/enthru/sds-web` as `0.2.0`, `0.2` and `latest`, and creates the
+release with the changes since the previous tag.
 
 ## Docker Desktop on macOS
 

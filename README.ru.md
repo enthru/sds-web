@@ -40,11 +40,15 @@
 
 ## Запуск
 
+Готовый образ для amd64 и arm64 (Raspberry Pi, Apple Silicon) собирается к каждому
+[релизу](https://github.com/enthru/sds-web/releases):
+
 ```sh
-docker build -t sds-web .
-docker run -d -p 8000:8000 -e SCOPE_HOST=192.168.100.26 sds-web
+docker run -d -p 8000:8000 -e SCOPE_HOST=192.168.100.26 ghcr.io/enthru/sds-web:latest
 # http://localhost:8000
 ```
+
+Или соберите сами: `docker build -t sds-web .`
 
 Локально без контейнера:
 
@@ -54,7 +58,7 @@ SCOPE_HOST=192.168.100.26 .venv/bin/uvicorn app.main:app --port 8000
 ```
 
 Kubernetes: `k8s/sds-web.yaml` (Deployment + Service + Ingress). Перед применением
-замените `image:` на путь в вашем registry и хост в Ingress. Под должен видеть
+замените хост в Ingress (и при желании закрепите `image:` на теге релиза). Под должен видеть
 LAN-адрес прибора на TCP 5025.
 
 | Переменная     | По умолчанию     | Что делает                                        |
@@ -138,6 +142,13 @@ SCOPE_HOST=127.0.0.1 SCOPE_PORT=15026 .venv/bin/uvicorn app.main:app --port 8000
 страницы лежат в `app/static/i18n.js`, реестра функций (`app/features.py`) — в
 `app/i18n.py`, и API отдаёт их на запрошенном языке. Новую строку добавляйте в
 таблицу рядом с её кодом.
+
+## Релизы
+
+`git tag v0.2.0 && git push origin v0.2.0` — GitHub Actions
+(`.github/workflows/release.yml`) собирает образ под amd64 и arm64, пушит его в
+`ghcr.io/enthru/sds-web` с тегами `0.2.0`, `0.2` и `latest` и создаёт релиз с
+изменениями с прошлого тега.
 
 ## Docker Desktop на macOS
 
