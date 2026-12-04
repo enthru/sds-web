@@ -8,6 +8,10 @@ so the UI talks SCPI over TCP 5025.
 
 Docs: [user guide](docs/en/user-guide.md) · [REST API](docs/en/api.md)
 
+![Waveform with cursors, measurements and the control panel](docs/img/main-en.png)
+
+![Scope functions panel, Trigger tab](docs/img/panel-en.png)
+
 ## Features
 
 - live vector waveform (min/max envelope, peaks are never lost), 14×8 grid,

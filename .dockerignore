@@ -3,3 +3,4 @@ k8s
 **/__pycache__
 *.md
 .venv
+docs
