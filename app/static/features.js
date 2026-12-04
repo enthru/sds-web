@@ -8,7 +8,7 @@ const Feat = (() => {
   let busy = false;         // a write is in flight: don't overwrite inputs
   const formDraft = {};     // formId -> values being edited (unsent)
 
-  const UNIT_SI = { "s": "s", "V": "V", "Hz": "Hz", "s/дел": "s" };
+  const UNIT_SI = { "s": "s", "V": "V", "Hz": "Hz", "s/дел": "s", "s/div": "s" };
 
   function fmtVal(s, v) {
     if (v === null || v === undefined) return "—";
@@ -172,7 +172,7 @@ const Feat = (() => {
 
   async function setValue(s, value) {
     try {
-      const r = await post("/api/features/set", { id: s.id, value });
+      const r = await post(`/api/features/set?lang=${I18N.lang}`, { id: s.id, value });
       const same = r.value === value || (typeof value === "number" && r.value != null && Math.abs(r.value - value) <= Math.abs(value) * 0.02 + 1e-12);
       if (same) note(`${s.label}: ${fmtVal(s, r.value)}`);
       else note(`${s.label}: прибор оставил ${fmtVal(s, r.value)}` + (r.requires ? ` — требуется: ${r.requires}` : " (значение вне допустимого?)"), true);
@@ -290,7 +290,7 @@ const Feat = (() => {
   }
 
   async function init() {
-    try { schema = await api("/api/features/schema"); }
+    try { schema = await api(`/api/features/schema?lang=${I18N.lang}`); }
     catch (_) { setTimeout(init, 3000); return; }
     const tabs = $("#featTabs");
     tabs.append(el("span", { class: "feat-title", text: "Функции прибора" }));

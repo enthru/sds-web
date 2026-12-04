@@ -11,6 +11,7 @@ from fastapi.responses import Response
 from pydantic import BaseModel
 
 from . import features as F
+from .i18n import lang_of, tr, tr_tree
 from .scope import Scope, ScopeError, TTLCache
 
 
@@ -100,8 +101,8 @@ def make_router(scope: Scope, cache: TTLCache) -> APIRouter:
         return out
 
     @r.get("/schema")
-    def schema():
-        return F.schema()
+    def schema(lang: str = "en"):
+        return tr_tree(F.schema(), lang_of(lang))
 
     @r.get("/group/{group}")
     def group(group: str):
@@ -110,7 +111,7 @@ def make_router(scope: Scope, cache: TTLCache) -> APIRouter:
         return cache.get(("fgroup", group), 0.8, lambda: _read_group(group))
 
     @r.post("/set")
-    def set_(req: SetReq):
+    def set_(req: SetReq, lang: str = "en"):
         s = F.SETTINGS.get(req.id)
         if not s or s.set is None:
             raise HTTPException(404, "no such writable setting")
@@ -118,7 +119,8 @@ def make_router(scope: Scope, cache: TTLCache) -> APIRouter:
         cache.clear()
         raw = scope.query_safe(s.query)
         got = None if raw is None else s.decode(raw)
-        return {"ok": True, "value": got, "requires": s.requires[2] if s.requires else None}
+        return {"ok": True, "value": got,
+                "requires": tr(s.requires[2], lang_of(lang)) if s.requires else None}
 
     @r.post("/form")
     def form(req: FormReq):

@@ -132,11 +132,17 @@ stops at the first sign of a hang; run small batches):
 When testing something on the scope, close the UI page: its polling can undo a
 setting and fake the result.
 
-UI texts are written in Russian; English translations live in
-`app/static/i18n.js`. Add new UI strings there too.
+UI texts are written in Russian. English translations of the page's own texts
+live in `app/static/i18n.js`; those of the feature registry (`app/features.py`)
+live in `app/i18n.py`, and the API serves them in the requested language. A new
+string goes into the table next to its code.
 
 ## Docker Desktop on macOS
 
 If the container gets `Connection refused` to the scope while the host reaches it,
 Docker Desktop isn't allowed on the local network: System Settings → Privacy &
 Security → Local Network → enable Docker. k8s doesn't have this problem.
+
+## License
+
+MIT, see [LICENSE](LICENSE).

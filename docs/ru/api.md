@@ -147,7 +147,12 @@ CSV: колонка `time_s` и по колонке `<канал>_V` на кан
 
 Панель функций строится из реестра настроек, форм и действий (`app/features.py`).
 
-### `GET /api/features/schema`
+Тексты для человека (подписи, подсказки, требования, единицы, подтверждения)
+приходят на английском. Добавьте `?lang=ru` к `/api/features/schema` и
+`/api/features/set`, чтобы получить их по-русски. Сообщения об ошибках всегда на
+английском.
+
+### `GET /api/features/schema?lang=ru`
 ```json
 {"groups":   [{"id": "trigger", "label": "Синхронизация"}, …],
  "settings": [{"id": "C1.unit", "group": "channels", "label": "Единицы", "kind": "enum",
@@ -173,7 +178,7 @@ CSV: колонка `time_s` и по колонке `<канал>_V` на кан
  "forms": {}, "extra": {}}
 ```
 
-### `POST /api/features/set`
+### `POST /api/features/set?lang=ru`
 ```json
 {"id": "ints.trace", "value": 60}   →   {"ok": true, "value": 60.0, "requires": null}
 ```

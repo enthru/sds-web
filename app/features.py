@@ -390,7 +390,7 @@ def _parse_trse(q) -> dict:
 def _build_trse(v: dict) -> list[str]:
     t, src = v["type"], v.get("source", "C1")
     if t == "SERIAL":
-        raise ValueError("Синхронизация по шине задаётся формой «Синхронизация по шине»")
+        raise ValueError("serial trigger is set with the \"serial\" form")
     if t == "TV":
         if src not in CH:
             raise ValueError("TV trigger needs CH1/CH2")

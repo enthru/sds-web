@@ -144,18 +144,22 @@ hidden channel on, `AVGA?` switches acquisition to average.
 ## Scope functions
 
 The feature panel is driven by a registry of settings, forms and actions
-(`app/features.py`). Labels in the schema are in Russian; the UI translates them.
+(`app/features.py`).
 
-### `GET /api/features/schema`
+Human-readable texts (labels, help, requirements, units, confirmations) come in
+English. Add `?lang=ru` to `/api/features/schema` and `/api/features/set` to get
+them in Russian. Error messages are always in English.
+
+### `GET /api/features/schema?lang=en`
 ```json
-{"groups":   [{"id": "trigger", "label": "Синхронизация"}, …],
- "settings": [{"id": "C1.unit", "group": "channels", "label": "Единицы", "kind": "enum",
-               "options": [{"value": "V", "label": "Вольты"}, …], "unit": "", "min": null,
+{"groups":   [{"id": "trigger", "label": "Trigger"}, …],
+ "settings": [{"id": "C1.unit", "group": "channels", "label": "Units", "kind": "enum",
+               "options": [{"value": "V", "label": "Volts"}, …], "unit": "", "min": null,
                "max": null, "step": null, "help": "", "section": "CH1",
                "readonly": false, "requires": null}, …],
- "forms":    [{"id": "def", "group": "math", "title": "Функция", "help": "…",
+ "forms":    [{"id": "def", "group": "math", "title": "Function", "help": "…",
                "write_only": false, "fields": […]}, …],
- "actions":  [{"id": "frtr", "group": "trigger", "label": "Принудительный запуск",
+ "actions":  [{"id": "frtr", "group": "trigger", "label": "Force trigger",
                "confirm": "", "arg": null}, …]}
 ```
 Group ids: `trigger`, `measure`, `cursor`, `math`, `reference`, `decode`,
@@ -172,7 +176,7 @@ statistics, cursor values, history frame count).
  "forms": {}, "extra": {}}
 ```
 
-### `POST /api/features/set`
+### `POST /api/features/set?lang=en`
 ```json
 {"id": "ints.trace", "value": 60}   →   {"ok": true, "value": 60.0, "requires": null}
 ```
